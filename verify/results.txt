@@ -1,0 +1,12 @@
+reference: https://github.com/claudiocc1/MARKER-HF @ b61d2be, python 3.12.2, scipy 1.17.1
+PASS entry ranges identical to pyMarker.py: BPDIAS 20-120, CREATN 0-25, BUN 0-160, HGB 2-20, WBC 0-40, PLT 0-1500, ALB 0-6, RDW 10-30
+example [70,1.2,25,12.5,8,220,3.6,14.5]: score -0.24224728190200062  90-day survival 0.964823731008723  1-year survival 0.9029653817616621
+  on screen: score −0.2422, mortality 3.5% (90 days) / 9.7% (1 year), survival 96.5% / 90.3%
+PASS example gives score -0.2422 and matches the reference code
+PASS random: 400 inputs, 1200 values; max abs diff score 0.00e+0, 90-day 0.00e+0, 1-year 4.44e-16; displayed values differing 0 of 2000
+PASS boundary: 100 inputs, 300 values; max abs diff score 0.00e+0, 90-day 0.00e+0, 1-year 3.33e-16; displayed values differing 0 of 500
+PASS extreme: 40 inputs, 120 values; max abs diff score 0.00e+0, 90-day 0.00e+0, 1-year 4.44e-16; displayed values differing 0 of 200 (score >= 0.45: 20, score < -0.4: 20)
+PASS outside the ranges: 16 of 16 rejected by both
+PASS exactly on a range limit: 28 inputs, all computed (as in the reference)
+PASS erf: 201 points in [-3, 3], max abs diff vs scipy 2.78e-15
+all checks passed

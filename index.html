@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MARKER-HF Risk Calculator (independent implementation)</title>
+<meta name="description" content="Unofficial, independent implementation of the MARKER-HF heart failure risk score: 90-day and 1-year mortality from eight routine values. Runs entirely in your browser.">
+<meta name="theme-color" content="#EEF3F4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#09151C" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<!-- Pretendard (SIL Open Font License 1.1). Loaded without blocking; system fonts are used if it cannot be fetched. -->
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" crossorigin="anonymous" media="print" onload="this.media='all'"
+      href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+  :root {
+    --ground: #EEF3F4;     /* page: pale cool grey */
+    --ink: #0F2238;        /* text */
+    --graphite: #4A5A6C;   /* secondary text */
+    --rule: #C7D3D8;       /* lines, field borders */
+    --field: #FFFFFF;
+    --brand: #0A6560;      /* MARKER-HF teal: badge, focus, links, selected */
+    --error: #A3242B;      /* out-of-range, disclaimer */
+    --sheet: rgba(238, 243, 244, 0.72);
+    --grid: rgba(10, 101, 96, 0.06);
+    /* readout: the same navy monitor as KARMA */
+    --mon: #0E1D2F;
+    --mon-edge: #24384F;
+    --mon-ink: #F1F5F9;
+    --mon-dim: #9DB0C4;
+    --mon-track: rgba(241, 245, 249, 0.12);
+    --mon-tick: rgba(241, 245, 249, 0.38);
+    --lit: #5BD0C2;        /* filled-in cells on the monitor */
+    --font: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #09151C; --ink: #E6EDF4; --graphite: #9AABBD; --rule: #263A46; --field: #0F202B;
+      --brand: #6FD3C6; --error: #F0767C; --sheet: rgba(9, 21, 28, 0.6); --grid: rgba(111, 211, 198, 0.05);
+      --mon: #050C15; --mon-edge: #2E4660;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.5 var(--font);
+         font-feature-settings: "tnum" 1; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; text-decoration-color: var(--brand); text-underline-offset: 3px; }
+  :focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* background: faint laboratory chart grid, no photograph */
+  .scene { position: fixed; inset: 0; z-index: -1; pointer-events: none;
+           background-image: linear-gradient(var(--grid) 1px, transparent 1px),
+                             linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+           background-size: 28px 28px;
+           -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 40%, rgba(0,0,0,0.25) 100%);
+                   mask-image: linear-gradient(to bottom, #000 0, #000 40%, rgba(0,0,0,0.25) 100%); }
+  .sheet { background: var(--sheet); border-radius: 14px; }
+
+  .wrap { max-width: 1140px; margin: 0 auto; padding: 0 20px; }
+
+  /* masthead */
+  header.top { padding: 18px 0 14px; }
+  header.top .wrap.sheet { padding: 14px 20px; }
+  header.top .wrap { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; }
+  .emblem { width: 40px; height: 40px; flex: none; border-radius: 10px; }
+  .mark { margin: 0; font-size: 2.1rem; line-height: 1; font-weight: 800; letter-spacing: -0.035em; }
+  .mark span { font-weight: 300; letter-spacing: -0.02em; color: var(--graphite); }
+  .badge { display: inline-block; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.02em; color: var(--brand);
+           border: 1.5px solid var(--brand); border-radius: 999px; padding: 3px 10px; }
+  .tagline { margin: 0; color: var(--graphite); font-size: 0.95rem; flex: 1 1 100%; }
+  .tagline a { color: var(--ink); font-weight: 600; }
+  .ver { font-size: 0.78rem; font-weight: 600; color: var(--graphite); letter-spacing: 0.02em; }
+
+  /* calculator */
+  .calc { display: grid; grid-template-columns: 1fr; }
+  form { padding: 4px 16px 22px; margin: 0 -16px; }
+  .field { display: grid; grid-template-columns: 1fr minmax(150px, 48%); align-items: center; gap: 12px;
+           padding: 12px 0; border-bottom: 1px solid var(--rule); }
+  .field:first-child { border-top: 1px solid var(--rule); }
+  .field > .name { font-weight: 650; font-size: 1.04rem; letter-spacing: -0.01em; }
+  .field > .name small { display: block; font-weight: 400; font-size: 0.8rem; color: var(--graphite); letter-spacing: 0; }
+  .box { position: relative; display: flex; align-items: stretch; background: var(--field);
+         border: 1px solid var(--rule); border-radius: 8px; transition: border-color .15s, box-shadow .15s; }
+  .box:hover { border-color: var(--graphite); }
+  .box:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(10, 101, 96, 0.16); }
+  .box input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink);
+               font: 700 1.4rem/1 var(--font); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; text-align: right;
+               padding: 12px 8px 12px 12px; border-radius: 8px; }
+  .box input:focus { outline: none; }
+  .box .unit { display: flex; align-items: center; padding: 0 12px 0 2px; color: var(--graphite);
+               font-size: 0.84rem; white-space: nowrap; min-width: 4.7em; }
+  .field.bad .box { border-color: var(--error); box-shadow: 0 0 0 1px var(--error) inset; }
+  .field .why { grid-column: 1 / -1; margin: -2px 0 0; color: var(--error); font-size: 0.85rem; font-weight: 600; }
+  .field .why:empty { display: none; }
+
+  .actions { display: flex; gap: 10px; padding-top: 18px; flex-wrap: wrap; }
+  .actions button { font: 600 0.95rem/1 var(--font); padding: 12px 16px; border-radius: 8px; cursor: pointer;
+                    background: var(--field); color: var(--ink); border: 1px solid var(--rule); }
+  .actions button:hover { border-color: var(--brand); }
+
+  /* readout: navy monitor */
+  .readout { position: sticky; bottom: 0; z-index: 2; margin: 0 -20px; color: var(--mon-ink);
+             padding: 10px 20px calc(12px + env(safe-area-inset-bottom));
+             background-color: var(--mon);
+             background-image: linear-gradient(rgba(241,245,249,.035) 1px, transparent 1px),
+                               linear-gradient(90deg, rgba(241,245,249,.035) 1px, transparent 1px);
+             background-size: 20px 20px; border-top: 1px solid var(--mon-edge);
+             box-shadow: 0 -10px 30px rgba(15, 34, 56, 0.18); }
+  .mon-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+              font-size: 0.68rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--mon-dim); }
+  .mon-head .tag { font-weight: 500; letter-spacing: 0.06em; }
+
+  /* eight input cells: light up as values are entered */
+  .cells { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin: 6px 0 8px; }
+  .cell { height: 5px; border-radius: 2px; background: var(--mon-track); transition: background .2s; }
+  .cell.on { background: var(--lit); }
+  .cell.bad { background: #FF8A90; }
+  .cell b { display: none; }
+
+  .results { display: grid; grid-template-columns: 1.25fr 1fr; gap: 4px 16px; align-items: start; }
+  .res .lbl { display: block; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--mon-dim); }
+  .val { display: block; font-weight: 800; letter-spacing: -0.045em; line-height: 1; font-variant-numeric: tabular-nums;
+         white-space: nowrap; }
+  .val .pc { font-size: 0.5em; font-weight: 600; letter-spacing: 0; margin-left: 0.08em; color: var(--mon-dim); }
+  .res.y1 .val { font-size: 2.5rem; }
+  .res.y1 .center { display: flex; flex-direction: column-reverse; }
+  .res.d90 .val { font-size: 1.75rem; }
+  .readout:not(.ready) .val { color: var(--mon-dim); opacity: 0.55; }
+  .res.sc { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+            font-size: 0.8rem; color: var(--mon-dim); }
+  .res.sc .lbl { display: inline; }
+  .res.sc .val { display: inline; font-size: 1rem; font-weight: 700; letter-spacing: 0; color: var(--mon-ink); }
+  .res.sc .sbar, .res.sc .hint { display: none; }
+
+  /* bar gauge: 0–100 % scale */
+  .bar { position: relative; height: 18px; margin-top: 6px; }
+  .bar .track { position: absolute; left: 0; right: 0; top: 4px; height: 4px; border-radius: 2px; background: var(--mon-track); }
+  .bar .fill { position: absolute; left: 0; top: 4px; height: 4px; border-radius: 2px; width: 0; background: var(--g, #4FA9A4); }
+  .bar .ticks { position: absolute; left: 0; right: 0; top: 10px; height: 4px;
+                background: linear-gradient(90deg, var(--mon-tick) 1px, transparent 1px) 0 0 / 10% 100% repeat-x; }
+  .bar .ticks::after { content: ""; position: absolute; right: 0; top: 0; width: 1px; height: 4px; background: var(--mon-tick); }
+  .bar .scale { display: none; }
+  .arc { display: none; overflow: visible; }
+
+  .surv { margin: 6px 0 0; font-size: 0.8rem; color: var(--mon-dim); }
+  .surv b { color: var(--mon-ink); font-weight: 650; }
+  .status { margin: 4px 0 0; font-size: 0.8rem; color: var(--mon-dim); min-height: 1.2em; }
+  .status.err { color: #FFB3B6; font-weight: 600; }
+
+  /* about */
+  .about { padding: 30px 20px 14px; margin: 30px -20px 0; }
+  .about h2 { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.03em; margin: 0 0 12px; }
+  .about h3 { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--graphite); margin: 30px 0 8px; }
+  .about p, .about li { max-width: 70ch; }
+  .about ul { padding-left: 1.2em; }
+  .about .disclaimer { border-left: 3px solid var(--error); padding: 4px 0 4px 14px; font-weight: 650; }
+  .about .indep { border-left: 3px solid var(--brand); padding: 4px 0 4px 14px; }
+  table.auc { border-collapse: collapse; width: 100%; max-width: 560px; font-size: 0.95rem; }
+  table.auc th, table.auc td { padding: 9px 10px 9px 0; border-bottom: 1px solid var(--rule); text-align: left; }
+  table.auc th { font-size: 0.8rem; font-weight: 600; color: var(--graphite); }
+  table.auc td.n, table.auc th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  table.auc td.n { font-size: 1.05rem; font-weight: 600; }
+  .cite { font-size: 0.92rem; }
+  .small { font-size: 0.85rem; color: var(--graphite); }
+  footer { padding: 24px 0 44px; margin-top: 20px; font-size: 0.9rem; }
+  footer .wrap.sheet { padding: 18px 20px; }
+  footer p { margin: 4px 0; }
+  footer .local { font-weight: 650; }
+  footer .copy { margin-top: 18px; font-weight: 600; }
+  footer .credit { font-size: 0.8rem; color: var(--graphite); }
+
+  @media (min-width: 900px) {
+    .calc { grid-template-columns: minmax(0, 1fr) 420px; gap: 52px; align-items: start; }
+    form { padding: 22px 24px 24px; margin: 22px 0 0; }
+    .readout { position: sticky; top: 24px; bottom: auto; margin: 22px 0 0; padding: 20px 26px 22px;
+               border: 1px solid var(--mon-edge); border-radius: 14px;
+               box-shadow: 0 24px 60px -24px rgba(15, 34, 56, 0.55), 0 0 0 6px rgba(15, 34, 56, 0.05); }
+    .cells { gap: 6px; margin: 14px 0 6px; }
+    .cell { height: auto; background: transparent; border-top: 4px solid var(--mon-track); padding-top: 5px; text-align: center; }
+    .cell.on { background: transparent; border-top-color: var(--lit); }
+    .cell.bad { background: transparent; border-top-color: #FF8A90; }
+    .cell b { display: block; font-size: 0.62rem; font-weight: 650; letter-spacing: 0.04em; color: var(--mon-dim); }
+    .cell.on b { color: var(--mon-ink); }
+    .results { display: block; }
+    .res.y1 { position: relative; display: grid; justify-items: center; padding: 0 0 16px; border-bottom: 1px solid var(--mon-edge); }
+    .res.y1 .bar { display: none; }
+    .arc { display: block; width: 300px; height: 290px; }
+    .arc .trk { fill: none; stroke: var(--mon-track); stroke-width: 12; stroke-linecap: round; }
+    .arc .fil { fill: none; stroke: var(--g, #4FA9A4); stroke-width: 12; stroke-linecap: round; stroke-dasharray: 0 200; }
+    .readout:not(.ready) .arc .fil { stroke-opacity: 0; }
+    .arc .tk { stroke: var(--mon-tick); stroke-width: 1.4; }
+    .arc .tk.major { stroke-width: 2; }
+    .arc text { fill: var(--mon-dim); font: 600 11px var(--font); letter-spacing: 0.04em; }
+    .res.y1 .center { display: block; position: absolute; top: 112px; left: 0; right: 0; text-align: center; }
+    .res.y1 .val { font-size: 4.6rem; }
+    .res.y1 .lbl { margin-top: 10px; font-size: 0.8rem; color: var(--mon-ink); }
+    .res.d90 { display: grid; grid-template-columns: 1fr auto; align-items: baseline; padding-top: 16px; }
+    .res.d90 .lbl { font-size: 0.8rem; color: var(--mon-ink); }
+    .res.d90 .val { font-size: 2.6rem; }
+    .res.d90 .bar { grid-column: 1 / -1; height: 30px; margin-top: 10px; }
+    .res.d90 .bar .track, .res.d90 .bar .fill { height: 6px; top: 4px; border-radius: 3px; }
+    .res.d90 .bar .ticks { top: 13px; height: 5px; }
+    .res.d90 .bar .scale, .res.sc .scale { display: flex; justify-content: space-between; position: absolute; left: -3px; right: -8px; top: 18px;
+                          font-size: 0.66rem; font-weight: 600; color: var(--mon-dim); }
+    .res.sc { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 0; padding-top: 14px; margin-top: 8px;
+              border-top: 1px solid var(--mon-edge); }
+    .res.sc .lbl { font-size: 0.8rem; color: var(--mon-ink); }
+    .res.sc .val { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.03em; }
+    .res.sc .sbar { display: block; grid-column: 1 / -1; position: relative; height: 34px; margin-top: 10px; }
+    .sbar .track { position: absolute; left: 0; right: 0; top: 5px; height: 4px; border-radius: 2px; background: var(--mon-track); }
+    .sbar .mid { position: absolute; left: 50%; top: 1px; width: 1px; height: 12px; background: var(--mon-tick); }
+    .sbar .dot { position: absolute; top: 1px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%;
+                 background: var(--mon-ink); box-shadow: 0 0 0 3px var(--mon); left: 50%; }
+    .readout:not(.ready) .sbar .dot { display: none; }
+    .res.sc .hint { display: block; grid-column: 1 / -1; font-size: 0.72rem; color: var(--mon-dim); margin-top: 2px; }
+    .surv { margin-top: 12px; font-size: 0.85rem; }
+    .status { margin-top: 6px; }
+  }
+  @media (max-width: 899px) {
+    .readout.ready .status { display: none; }
+    .res.sc { margin-top: 4px; }
+  }
+  @media (max-width: 480px) {
+    .emblem { width: 34px; height: 34px; border-radius: 9px; }
+    .mark { font-size: 1.6rem; }
+    .badge { font-size: 0.74rem; }
+  }
+  @media (max-width: 380px) {
+    .field { grid-template-columns: 1fr minmax(140px, 56%); }
+    .res.y1 .val { font-size: 2.2rem; }
+    .res.d90 .val { font-size: 1.55rem; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .box, .cell { transition: none; }
+  }
+</style>
+</head>
+<body>
+<div class="scene" aria-hidden="true"></div>
+<header class="top">
+  <div class="wrap sheet">
+    <svg class="emblem" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="110" fill="#0E1D2F"/><path d="M104 96 V408 H424" fill="none" stroke="#3A5470" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/><path d="M120 132 H196 V178 H262 V238 H318 V282 H366 V306 H416" fill="none" stroke="#5BD0C2" stroke-width="30" stroke-linejoin="round" stroke-linecap="round"/></svg>
+    <h1 class="mark">MARKER-HF <span>Risk Calculator</span></h1>
+    <span class="badge">Independent implementation · not the official calculator</span>
+    <p class="tagline">90-day and 1-year mortality in heart failure from eight routine values. The official calculator from the model authors is at <a href="https://marker-hf.ucsd.edu" rel="noopener">marker-hf.ucsd.edu</a>.</p>
+    <span class="ver">v1.0.0 (2026-12-04)</span>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="calc">
+    <form id="f" class="sheet" autocomplete="off" novalidate onsubmit="return false">
+      <div class="field">
+        <label class="name" for="dbp">Diastolic BP<small>blood pressure</small></label>
+        <div class="box"><input id="dbp" type="text" inputmode="decimal" enterkeyhint="next" aria-describedby="why-dbp"><span class="unit">mmHg</span></div>
+        <p class="why" id="why-dbp"></p>
+      </div>
+      <div class="field">
+        <label class="name" for="cr">Creatinine</label>
+        <div class="box"><input id="cr" type="text" inputmode="decimal" enterkeyhint="next" aria-describedby="why-cr"><span class="unit">mg/dL</span></div>
+        <p class="why" id="why-cr"></p>
+      </div>
+      <div class="field">
+        <label class="name" for="bun">BUN<small>blood urea nitrogen</small></label>
+        <div class="box"><input id="bun" type="text" inputmode="decimal" enterkeyhint="next" aria-describedby="why-bun"><span class="unit">mg/dL</span></div>
+        <p class="why" id="why-bun"></p>
+      </div>
+      <div class="field">
+        <label class="name" for="hb">Hemoglobin</label>
+        <div class="box"><input id="hb" type="text" inputmode="decimal" enterkeyhint="next" aria-describedby="why-hb"><span class="unit">g/dL</span></div>
+        <p class="why" id="why-hb"></p>
+      </div>
+      <div class="field">
+        <label class="name" for="wbc">WBC<small>white blood cell count</small></label>
+        <div class="box"><input id="wbc" type="text" inputmode="decimal" enterkeyhint="next" aria-describedby="why-wbc"><span class="unit">×10³/µL</span></div>
+        <p class="why" id="why-wbc"></p>
+      </div>
+      <div class="field">
+        <label class="name" for="plt">Platelets</label>
+        <div class="box"><input id="plt" type="text" inputmode="decimal" enterkeyhint="next" aria-describedby="why-plt"><span class="unit">×10³/µL</span></div>
+        <p class="why" id="why-plt"></p>
+      </div>
+      <div class="field">
+        <label class="name" for="alb">Albumin</label>
+        <div class="box"><input id="alb" type="text" inputmode="decimal" enterkeyhint="next" aria-describedby="why-alb"><span class="unit">g/dL</span></div>
+        <p class="why" id="why-alb"></p>
+      </div>
+      <div class="field">
+        <label class="name" for="rdw">RDW<small>red cell distribution width</small></label>
+        <div class="box"><input id="rdw" type="text" inputmode="decimal" enterkeyhint="done" aria-describedby="why-rdw"><span class="unit">%</span></div>
+        <p class="why" id="why-rdw"></p>
+      </div>
+      <div class="actions">
+        <button type="button" id="clear">Clear</button>
+        <button type="button" id="example">Load example values</button>
+      </div>
+    </form>
+
+    <section class="readout" id="readout" aria-labelledby="mon-title">
+      <div class="mon-head"><span id="mon-title">Predicted mortality</span><span class="tag">MARKER-HF · on device</span></div>
+      <div class="cells" aria-hidden="true">
+        <span class="cell" id="c-dbp"><b>DBP</b></span><span class="cell" id="c-cr"><b>Cr</b></span><span class="cell" id="c-bun"><b>BUN</b></span><span class="cell" id="c-hb"><b>Hb</b></span><span class="cell" id="c-wbc"><b>WBC</b></span><span class="cell" id="c-plt"><b>PLT</b></span><span class="cell" id="c-alb"><b>Alb</b></span><span class="cell" id="c-rdw"><b>RDW</b></span>
+      </div>
+      <div class="results" aria-hidden="true">
+        <div class="res y1">
+          <svg class="arc" viewBox="0 0 300 290">
+            <path class="trk" d="M 61.61 253.39 A 125 125 0 1 1 238.39 253.39"/>
+            <path class="fil" id="arc-y1" pathLength="100" d="M 61.61 253.39 A 125 125 0 1 1 238.39 253.39"/>
+            <g id="arc-ticks"></g>
+          </svg>
+          <div class="center">
+            <span class="val" id="out-y1">—</span>
+            <span class="lbl">1-year mortality</span>
+          </div>
+          <div class="bar"><span class="track"></span><span class="fill" id="bar-y1"></span><span class="ticks"></span></div>
+        </div>
+        <div class="res d90">
+          <span class="lbl">90-day mortality</span>
+          <span class="val" id="out-d90">—</span>
+          <div class="bar"><span class="track"></span><span class="fill" id="bar-d90"></span><span class="ticks"></span>
+            <span class="scale"><span>0</span><span>25</span><span>50</span><span>75</span><span>100%</span></span></div>
+        </div>
+        <div class="res sc">
+          <span class="lbl">MARKER-HF score</span>
+          <span class="val" id="out-score">—</span>
+          <div class="sbar"><span class="track"></span><span class="mid"></span><span class="dot" id="dot-score"></span>
+            <span class="scale"><span>−1</span><span>0</span><span>+1</span></span></div>
+          <span class="hint">Possible range −1 to +1; higher means higher risk.</span>
+        </div>
+      </div>
+      <p class="surv" id="surv" aria-hidden="true">Survival: — at 90 days · — at 1 year</p>
+      <p class="sr" id="sr-out" aria-live="polite"></p>
+      <p class="status" id="status">Enter all eight values.</p>
+    </section>
+  </div>
+
+  <section class="about sheet" id="about">
+    <h2>About this calculator</h2>
+    <p class="indep"><b>Unofficial, independent implementation.</b> MARKER-HF was developed by Adler, Greenberg, Yagil, Campagnari and colleagues (UC San Diego and collaborators). This page is not affiliated with or endorsed by the model authors. The official MARKER-HF calculator is at <a href="https://marker-hf.ucsd.edu" rel="noopener">marker-hf.ucsd.edu</a>.</p>
+    <p class="disclaimer">For research and as an aid to clinical judgment only. Not a diagnosis and not a medical device. The values you enter are computed in your browser and are never sent anywhere.</p>
+    <p>MARKER-HF is a mortality risk score for patients with heart failure, derived with a boosted decision tree algorithm from eight variables: diastolic blood pressure, creatinine, blood urea nitrogen, hemoglobin, white blood cell count, platelets, albumin and red blood cell distribution width. The article reports a derivation cohort of 5822 hospitalized and ambulatory patients with heart failure.</p>
+    <p>This calculator shows the MARKER-HF score and the corresponding predicted mortality at 90 days and at 1 year. The score and the survival probabilities follow the authors' published reference code (<a href="https://github.com/claudiocc1/MARKER-HF" rel="noopener">github.com/claudiocc1/MARKER-HF</a>), which returns survival (1 − mortality); mortality is shown here as 1 − survival. It reports probabilities only and does not assign risk categories.</p>
+
+    <h3>Entry ranges</h3>
+    <p>Values outside the ranges accepted by the reference code are not calculated: diastolic BP 20–120 mmHg, creatinine 0–25 mg/dL, BUN 0–160 mg/dL, hemoglobin 2–20 g/dL, WBC 0–40 ×10³/µL, platelets 0–1500 ×10³/µL, albumin 0–6 g/dL, RDW 10–30 %.</p>
+
+    <h3>Discrimination (area under the ROC curve)</h3>
+    <table class="auc">
+      <thead><tr><th>Cohort</th><th class="n">AUC</th></tr></thead>
+      <tbody>
+        <tr><td>Derivation</td><td class="n">0.88</td></tr>
+        <tr><td>External validation, cohort 1</td><td class="n">0.84</td></tr>
+        <tr><td>External validation, cohort 2</td><td class="n">0.81</td></tr>
+      </tbody>
+    </table>
+    <p class="small">Values as reported in the article abstract.</p>
+
+    <h3>Reference</h3>
+    <p class="cite">Adler ED, Voors AA, Klein L, Macheret F, Braun OO, Urey MA, Zhu W, Sama I, Tadel M, Campagnari C, Greenberg B, Yagil A. Improving risk prediction in heart failure using machine learning. <i>Eur J Heart Fail</i>. 2020;22(1):139–147. <a href="https://doi.org/10.1002/ejhf.1628" rel="noopener">doi:10.1002/ejhf.1628</a></p>
+
+    <h3>Source code and license</h3>
+    <p>Score and survival calculations are translated from the reference implementation, MIT License, Copyright (c) 2022 Claudio Campagnari. This web implementation is also released under the MIT License; see <a href="https://github.com/JeonKH81/marker-hf-calculator" rel="noopener">the repository</a> for the full notices and the verification against the reference code.</p>
+
+    <h3>Version</h3>
+    <p>v1.0.0 (2026-12-04).</p>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap sheet">
+    <p class="local">Values are computed in your browser and never leave your device.</p>
+    <p class="small">No data is stored or sent anywhere. Works offline once loaded. MARKER-HF calculator v1.0.0 (2026-12-04)</p>
+    <p class="copy">Web implementation: Ki-Hyun Jeon &amp; Chang-Hwan Yoon, Seoul National University Bundang Hospital.</p>
+    <p class="credit">Model © original authors (Adler et al., Eur J Heart Fail 2020). Unofficial; not affiliated with the model authors.</p>
+  </div>
+</footer>
+
+<script id="calc">
+//==CALC START==
+// MARKER-HF score: translated mechanically from pyMarker.py of the reference implementation (200 terms).
+function markerSum(BPDIAS, CREATN, BUN, HGB, WBC, PLT, ALB, RDW) {
+  var totsum = 0.0;
+  totsum += (0.6682739287253201 * ((ALB >= 3.3222222328186035) ? ((PLT >= 127.55555725097656) ? (-1) : 1) : 1));
+  totsum += (0.45781504206836804 * ((ALB >= 3.3222222328186035) ? ((BPDIAS >= 60.11111068725586) ? (-1) : 1) : 1));
+  totsum += (0.39037149754309997 * ((BPDIAS >= 51.0) ? (-1) : 1));
+  totsum += (0.5838756272902201 * ((ALB >= 3.5444443225860596) ? ((BPDIAS >= 60.11111068725586) ? (-1) : 1) : ((BPDIAS >= 80.44444274902344) ? (-1) : 1)));
+  totsum += (0.5249642779046937 * ((ALB >= 2.8333332538604736) ? ((WBC < 15.833333015441895) ? (-1) : 1) : 1));
+  totsum += (0.458958674057216 * ((ALB >= 3.700000047683716) ? (-1) : ((PLT >= 200.6666717529297) ? (-1) : 1)));
+  totsum += (0.3201246261639898 * ((ALB >= 3.933333396911621) ? (-1) : 1));
+  totsum += (0.5014823107505603 * ((HGB >= 10.033332824707031) ? ((BPDIAS >= 45.33333206176758) ? (-1) : 1) : 1));
+  totsum += (0.3244247899805062 * ((BPDIAS >= 58.44444274902344) ? (-1) : 1));
+  totsum += (0.37897783757817666 * ((ALB >= 2.700000047683716) ? ((WBC < 22.72222137451172) ? (-1) : 1) : 1));
+  totsum += (0.3296250079711166 * ((BUN < 25.66666603088379) ? ((ALB >= 2.7666666507720947) ? (-1) : 1) : 1));
+  totsum += (0.22013748196818642 * ((ALB >= 4.133333206176758) ? (-1) : 1));
+  totsum += (0.3656183690795275 * ((BPDIAS >= 58.88888931274414) ? (-1) : ((HGB >= 9.566666603088379) ? (-1) : 1)));
+  totsum += (0.24233215952653356 * ((BPDIAS >= 84.0) ? (-1) : ((RDW < 13.788888931274414) ? (-1) : 1)));
+  totsum += (0.3890721150026656 * ((ALB >= 3.8000001907348633) ? ((WBC >= 4.577777862548828) ? (-1) : 1) : ((WBC < 8.677777290344238) ? (-1) : 1)));
+  totsum += (0.2742519273367295 * ((PLT >= 209.6666717529297) ? (-1) : 1));
+  totsum += (0.13754461454253683 * ((BPDIAS >= 40.22222137451172) ? ((PLT < 78.55555725097656) ? (-1) : 1) : 1));
+  totsum += (0.2884809183645409 * ((ALB >= 2.8333332538604736) ? (-1) : 1));
+  totsum += (0.37071574216804615 * ((BPDIAS >= 58.44444274902344) ? ((ALB >= 3.211111068725586) ? (-1) : 1) : 1));
+  totsum += (0.2912992240238879 * ((BUN < 65.77777862548828) ? ((BPDIAS >= 36.44444274902344) ? (-1) : 1) : 1));
+  totsum += (0.3133670498814721 * ((PLT < 369.6666564941406) ? ((PLT >= 134.6666717529297) ? (-1) : 1) : 1));
+  totsum += (0.294088505630809 * ((BPDIAS >= 45.33333206176758) ? ((BUN < 15.333333015441895) ? (-1) : 1) : 1));
+  totsum += (0.32939017713597557 * ((RDW < 14.45555591583252) ? (-1) : 1));
+  totsum += (0.18187080660957616 * ((ALB >= 2.7666666507720947) ? (-1) : ((HGB >= 9.355555534362793) ? (-1) : 1)));
+  totsum += (0.25907096380947126 * ((WBC < 16.588890075683594) ? ((WBC < 7.344444274902344) ? (-1) : 1) : 1));
+  totsum += (0.28888151983903565 * ((RDW < 14.144444465637207) ? ((ALB >= 3.0333333015441895) ? (-1) : 1) : 1));
+  totsum += (0.30145889015630806 * ((ALB >= 3.933333396911621) ? (-1) : ((RDW >= 15.44444465637207) ? (-1) : 1)));
+  totsum += (0.4532506261596639 * ((ALB < 3.9000000953674316) ? ((BPDIAS >= 43.33333206176758) ? (-1) : 1) : ((RDW < 14.11111068725586) ? (-1) : 1)));
+  totsum += (0.3833391868928839 * ((PLT >= 148.3333282470703) ? ((BPDIAS >= 74.0) ? (-1) : 1) : 1));
+  totsum += (0.19361314511457922 * ((ALB >= 2.700000047683716) ? (-1) : 1));
+  totsum += (0.4114494850369094 * ((PLT >= 138.44444274902344) ? ((BPDIAS >= 47.33333206176758) ? (-1) : 1) : ((HGB < 9.666666984558105) ? (-1) : 1)));
+  totsum += (0.37005628722701145 * ((ALB >= 3.8000001907348633) ? (-1) : ((CREATN >= 1.4955555200576782) ? (-1) : 1)));
+  totsum += (0.3250793004173557 * ((WBC < 5.877777576446533) ? ((BPDIAS >= 59.0) ? (-1) : 1) : ((PLT >= 305.6666564941406) ? (-1) : 1)));
+  totsum += (0.35731436645355424 * ((HGB >= 7.488888740539551) ? ((BUN < 40.66666793823242) ? (-1) : 1) : 1));
+  totsum += (0.13445973399162814 * ((HGB >= 14.611111640930176) ? (-1) : ((RDW >= 13.377778053283691) ? (-1) : 1)));
+  totsum += (0.2629803922751463 * ((ALB >= 4.055555820465088) ? (-1) : ((BPDIAS >= 61.11111068725586) ? (-1) : 1)));
+  totsum += (0.2951987524848885 * ((WBC < 15.677777290344238) ? ((WBC < 6.94444465637207) ? (-1) : 1) : 1));
+  totsum += (0.23555609021050178 * ((RDW < 18.16666603088379) ? ((BPDIAS >= 34.88888931274414) ? (-1) : 1) : 1));
+  totsum += (0.1456916644232343 * ((HGB >= 14.633333206176758) ? (-1) : 1));
+  totsum += (0.09180673671223757 * ((ALB >= 2.3777778148651123) ? ((HGB < 7.633333206176758) ? (-1) : 1) : 1));
+  totsum += (0.456163541428706 * ((BPDIAS >= 58.44444274902344) ? ((BUN < 26.44444465637207) ? (-1) : 1) : ((HGB >= 12.233333587646484) ? (-1) : 1)));
+  totsum += (0.14842543961149254 * ((ALB >= 2.788888931274414) ? (-1) : ((BPDIAS >= 70.66666412353516) ? (-1) : 1)));
+  totsum += (0.3508172418287594 * ((BUN >= 15.55555534362793) ? ((BPDIAS >= 49.0) ? (-1) : 1) : ((RDW >= 15.155555725097656) ? (-1) : 1)));
+  totsum += (0.25549485109820447 * ((BPDIAS >= 64.44444274902344) ? ((CREATN < 1.6844444274902344) ? (-1) : 1) : ((BPDIAS >= 58.66666793823242) ? (-1) : 1)));
+  totsum += (0.253973283728722 * ((WBC < 8.811111450195312) ? ((WBC < 7.0) ? (-1) : 1) : 1));
+  totsum += (0.17342475143879116 * ((RDW < 13.788888931274414) ? (-1) : ((HGB < 13.166666030883789) ? (-1) : 1)));
+  totsum += (0.2961320193576971 * ((ALB >= 3.933333396911621) ? (-1) : ((RDW < 13.788888931274414) ? (-1) : 1)));
+  totsum += (0.3731889623232079 * ((ALB >= 3.5444443225860596) ? ((RDW >= 13.100000381469727) ? (-1) : 1) : ((WBC >= 8.366666793823242) ? (-1) : 1)));
+  totsum += (0.29541085816575785 * ((CREATN >= 8.691110610961914) ? (-1) : 1));
+  totsum += (0.23768513134737057 * ((RDW < 13.922222137451172) ? ((ALB < 4.233333587646484) ? (-1) : 1) : 1));
+  totsum += (0.2741310317407058 * ((WBC < 16.899999618530273) ? ((WBC >= 11.233332633972168) ? (-1) : 1) : 1));
+  totsum += (0.21098441635430049 * ((WBC < 17.16666603088379) ? ((WBC >= 4.144444465637207) ? (-1) : 1) : 1));
+  totsum += (0.27953402546028155 * ((WBC < 18.077777862548828) ? (-1) : 1));
+  totsum += (0.1833385757309523 * ((HGB < 7.277777671813965) ? (-1) : ((BUN >= 53.22222137451172) ? (-1) : 1)));
+  totsum += (0.34131056388591785 * ((BUN < 65.77777862548828) ? ((RDW >= 13.877778053283691) ? (-1) : 1) : 1));
+  totsum += (0.2952704830084072 * ((WBC < 16.744443893432617) ? ((RDW >= 12.355555534362793) ? (-1) : 1) : 1));
+  totsum += (0.32857884456671343 * ((ALB >= 2.4111111164093018) ? ((ALB >= 4.099999904632568) ? (-1) : 1) : 1));
+  totsum += (0.33292245888295235 * ((ALB >= 2.4555556774139404) ? (-1) : ((CREATN < 1.0811110734939575) ? (-1) : 1)));
+  totsum += (0.2688159995844911 * ((PLT >= 230.3333282470703) ? (-1) : ((ALB >= 3.3222222328186035) ? (-1) : 1)));
+  totsum += (0.09884851297635693 * ((WBC < 16.366666793823242) ? ((RDW < 12.677777290344238) ? (-1) : 1) : 1));
+  totsum += (0.26560283596179046 * ((WBC < 10.199999809265137) ? (-1) : ((BUN < 18.22222137451172) ? (-1) : 1)));
+  totsum += (0.26441584418064007 * ((BUN < 27.66666603088379) ? 1 : ((BUN >= 47.11111068725586) ? (-1) : 1)));
+  totsum += (0.3661634498368807 * ((PLT < 183.0) ? ((CREATN < 3.0622222423553467) ? (-1) : 1) : ((WBC < 6.655555248260498) ? (-1) : 1)));
+  totsum += (0.2921054588360385 * ((ALB >= 3.3222222328186035) ? (-1) : ((BUN < 14.666666984558105) ? (-1) : 1)));
+  totsum += (0.2531034634325277 * ((PLT >= 288.5555419921875) ? ((PLT < 412.1111145019531) ? (-1) : 1) : ((RDW < 18.433332443237305) ? (-1) : 1)));
+  totsum += (0.22539123147747306 * ((BPDIAS >= 58.44444274902344) ? ((BUN < 14.333333015441895) ? (-1) : 1) : 1));
+  totsum += (0.3399732711327725 * ((HGB >= 9.833333969116211) ? ((PLT >= 139.11111450195312) ? (-1) : 1) : ((ALB >= 2.933333396911621) ? (-1) : 1)));
+  totsum += (0.27794026738421207 * ((BUN >= 41.33333206176758) ? (-1) : 1));
+  totsum += (0.3184077841844221 * ((BPDIAS >= 81.33333587646484) ? ((PLT >= 212.0) ? (-1) : 1) : ((HGB < 11.94444465637207) ? (-1) : 1)));
+  totsum += (0.16441137872522898 * ((ALB >= 2.433333396911621) ? ((PLT >= 274.8888854980469) ? (-1) : 1) : 1));
+  totsum += (0.3459577125253099 * ((BPDIAS >= 76.55555725097656) ? ((PLT < 232.11111450195312) ? (-1) : 1) : ((PLT >= 277.6666564941406) ? (-1) : 1)));
+  totsum += (0.25710204067344256 * ((PLT < 241.6666717529297) ? ((ALB >= 4.1666669845581055) ? (-1) : 1) : ((BPDIAS >= 73.88888549804688) ? (-1) : 1)));
+  totsum += (0.2392848819007343 * ((BUN < 27.66666603088379) ? (-1) : ((RDW < 16.677778244018555) ? (-1) : 1)));
+  totsum += (0.29837939156197996 * ((CREATN < 2.863333225250244) ? ((WBC >= 4.222222328186035) ? (-1) : 1) : ((BUN >= 44.33333206176758) ? (-1) : 1)));
+  totsum += (0.27519084879396283 * ((WBC < 12.633333206176758) ? ((PLT < 139.0) ? (-1) : 1) : 1));
+  totsum += (0.3648006396666563 * ((WBC < 5.655555725097656) ? ((ALB >= 2.700000047683716) ? (-1) : 1) : 1));
+  totsum += (0.43355793125452513 * ((PLT < 448.0) ? ((PLT >= 55.88888931274414) ? (-1) : 1) : 1));
+  totsum += (0.17596897310511922 * ((RDW < 14.144444465637207) ? (-1) : 1));
+  totsum += (0.23350413476206824 * ((ALB >= 2.7666666507720947) ? ((WBC < 6.144444465637207) ? (-1) : 1) : 1));
+  totsum += (0.5122260427086697 * ((BPDIAS >= 66.77777862548828) ? (-1) : ((PLT >= 235.0) ? (-1) : 1)));
+  totsum += (0.34217221522746133 * ((ALB >= 2.633333206176758) ? ((BPDIAS >= 58.88888931274414) ? (-1) : 1) : ((ALB < 2.0444443225860596) ? (-1) : 1)));
+  totsum += (0.3155416510250053 * ((ALB >= 2.5333333015441895) ? ((BUN < 64.66666412353516) ? (-1) : 1) : ((WBC < 7.511111259460449) ? (-1) : 1)));
+  totsum += (0.18384080654806437 * ((ALB >= 3.3222222328186035) ? (-1) : 1));
+  totsum += (0.2513828389744962 * ((PLT < 296.77777099609375) ? ((PLT >= 45.33333206176758) ? (-1) : 1) : ((ALB >= 3.299999952316284) ? (-1) : 1)));
+  totsum += (0.25615988275544255 * ((CREATN >= 1.3177778720855713) ? ((ALB >= 3.8000001907348633) ? (-1) : 1) : 1));
+  totsum += (0.1874388345676402 * ((ALB >= 2.433333396911621) ? ((HGB >= 15.15555477142334) ? (-1) : 1) : 1));
+  totsum += (0.42722029344336726 * ((ALB >= 3.1111111640930176) ? ((BUN >= 12.88888931274414) ? (-1) : 1) : ((BUN >= 36.33333206176758) ? (-1) : 1)));
+  totsum += (0.2507494703511583 * ((HGB < 8.811110496520996) ? ((PLT >= 265.6666564941406) ? (-1) : 1) : ((BPDIAS >= 87.88888549804688) ? (-1) : 1)));
+  totsum += (0.38680427194810313 * ((BUN < 40.66666793823242) ? (-1) : ((BUN >= 49.11111068725586) ? (-1) : 1)));
+  totsum += (0.2907292291731406 * ((BUN < 40.0) ? ((BPDIAS >= 38.66666793823242) ? (-1) : 1) : ((RDW < 14.677777290344238) ? (-1) : 1)));
+  totsum += (0.29018025233757416 * ((ALB < 3.5444443225860596) ? ((ALB >= 2.444444417953491) ? (-1) : 1) : ((RDW < 14.333333015441895) ? (-1) : 1)));
+  totsum += (0.27949592815068103 * ((BPDIAS >= 47.33333206176758) ? (-1) : 1));
+  totsum += (0.19660185712062145 * ((ALB >= 2.3333334922790527) ? (-1) : 1));
+  totsum += (0.26044230508611604 * ((ALB >= 2.7666666507720947) ? ((BPDIAS >= 45.66666793823242) ? (-1) : 1) : 1));
+  totsum += (0.3201916235884313 * ((BPDIAS < 75.66666412353516) ? ((ALB >= 2.7333333492279053) ? (-1) : 1) : 1));
+  totsum += (0.27317797832659513 * ((ALB < 4.1666669845581055) ? ((RDW < 20.811111450195312) ? (-1) : 1) : ((BPDIAS < 74.0) ? (-1) : 1)));
+  totsum += (0.35265863439623374 * ((WBC >= 5.47777795791626) ? ((PLT < 227.44444274902344) ? (-1) : 1) : ((PLT >= 154.3333282470703) ? (-1) : 1)));
+  totsum += (0.29981999448825936 * 1);
+  totsum += (0.3523659194098828 * ((PLT >= 283.6666564941406) ? ((ALB >= 2.8333332538604736) ? (-1) : 1) : 1));
+  totsum += (0.4259121371425187 * ((BPDIAS >= 60.0) ? (-1) : ((PLT >= 183.0) ? (-1) : 1)));
+  totsum += (0.28294416034039493 * ((ALB >= 3.155555486679077) ? (-1) : ((PLT >= 344.5555419921875) ? (-1) : 1)));
+  totsum += (0.33040615410474383 * ((WBC < 11.300000190734863) ? ((BPDIAS < 69.55555725097656) ? (-1) : 1) : 1));
+  totsum += (0.26639559171832033 * ((PLT >= 82.77777862548828) ? ((ALB < 4.44444465637207) ? (-1) : 1) : ((PLT >= 46.44444274902344) ? (-1) : 1)));
+  totsum += (0.3149648087170432 * ((BPDIAS >= 69.55555725097656) ? (-1) : ((ALB >= 4.011110782623291) ? (-1) : 1)));
+  totsum += (0.28127014530550454 * ((ALB >= 4.088889122009277) ? (-1) : ((HGB < 9.733332633972168) ? (-1) : 1)));
+  totsum += (0.2194263204688998 * ((ALB >= 4.088889122009277) ? (-1) : 1));
+  totsum += (0.2638788957091032 * ((RDW >= 22.833332061767578) ? (-1) : ((HGB >= 11.333333015441895) ? (-1) : 1)));
+  totsum += (0.2538138140928758 * ((HGB >= 9.59999942779541) ? ((HGB < 15.199999809265137) ? (-1) : 1) : ((RDW >= 17.066667556762695) ? (-1) : 1)));
+  totsum += (0.23424523047294932 * ((WBC < 17.03333282470703) ? ((HGB < 14.199999809265137) ? (-1) : 1) : 1));
+  totsum += (0.29171455087685266 * ((PLT >= 298.77777099609375) ? ((BUN < 25.22222137451172) ? (-1) : 1) : ((ALB >= 3.433333396911621) ? (-1) : 1)));
+  totsum += (0.1888353301725287 * 1);
+  totsum += (0.30060721342953906 * ((HGB >= 14.166666030883789) ? ((BUN < 28.88888931274414) ? (-1) : 1) : ((HGB < 7.722222328186035) ? (-1) : 1)));
+  totsum += (0.30109931594841005 * ((WBC < 15.833333015441895) ? ((WBC < 7.188889026641846) ? (-1) : 1) : 1));
+  totsum += (0.32135875772223166 * ((WBC >= 11.45555591583252) ? ((CREATN < 1.2911111116409302) ? (-1) : 1) : 1));
+  totsum += (0.3784742913919422 * ((ALB < 3.7666666507720947) ? ((ALB >= 2.8333334922790527) ? (-1) : 1) : ((BUN >= 45.55555725097656) ? (-1) : 1)));
+  totsum += (0.3315832320610312 * ((HGB >= 10.877778053283691) ? ((BPDIAS < 65.55555725097656) ? (-1) : 1) : ((HGB < 9.711111068725586) ? (-1) : 1)));
+  totsum += (0.48598414244086935 * ((WBC < 11.61111068725586) ? (-1) : ((RDW >= 17.633333206176758) ? (-1) : 1)));
+  totsum += (0.250205101762413 * ((BPDIAS < 80.66666412353516) ? ((BPDIAS >= 43.33333206176758) ? (-1) : 1) : ((BPDIAS >= 84.66666412353516) ? (-1) : 1)));
+  totsum += (0.3392810714798614 * ((PLT >= 150.11111450195312) ? ((WBC >= 6.344444751739502) ? (-1) : 1) : ((BUN < 18.22222137451172) ? (-1) : 1)));
+  totsum += (0.2523745294451122 * ((ALB < 4.244444370269775) ? ((CREATN < 3.3566665649414062) ? (-1) : 1) : ((ALB >= 4.377778053283691) ? (-1) : 1)));
+  totsum += (0.3540235626704529 * ((PLT < 181.0) ? ((ALB < 3.1111111640930176) ? (-1) : 1) : ((ALB >= 3.8000001907348633) ? (-1) : 1)));
+  totsum += (0.3586301419938215 * ((BUN < 14.333333015441895) ? ((WBC < 11.933333396911621) ? (-1) : 1) : ((HGB >= 9.733332633972168) ? (-1) : 1)));
+  totsum += (0.3420896685169332 * ((BUN < 29.66666603088379) ? ((HGB >= 13.866666793823242) ? (-1) : 1) : ((RDW < 14.588889122009277) ? (-1) : 1)));
+  totsum += (0.3770518567108748 * ((WBC < 8.066666603088379) ? ((BPDIAS >= 61.22222137451172) ? (-1) : 1) : ((CREATN >= 2.753333330154419) ? (-1) : 1)));
+  totsum += (0.25900250632820043 * ((RDW < 20.811111450195312) ? ((BUN < 65.11111450195312) ? (-1) : 1) : 1));
+  totsum += (0.1755747731490244 * ((BPDIAS >= 77.44444274902344) ? ((BUN < 29.11111068725586) ? (-1) : 1) : 1));
+  totsum += (0.40592758936716333 * ((HGB >= 10.166666030883789) ? ((ALB >= 2.344444513320923) ? (-1) : 1) : ((PLT >= 196.0) ? (-1) : 1)));
+  totsum += (0.29536955808650805 * ((ALB >= 3.933333396911621) ? ((RDW >= 13.033332824707031) ? (-1) : 1) : ((ALB >= 3.3888890743255615) ? (-1) : 1)));
+  totsum += (0.23512790557018906 * ((ALB >= 3.2666666507720947) ? ((ALB < 4.433333396911621) ? (-1) : 1) : 1));
+  totsum += (0.3035972029411493 * ((BPDIAS >= 74.66666412353516) ? ((BUN < 25.66666603088379) ? (-1) : 1) : ((PLT < 76.22222137451172) ? (-1) : 1)));
+  totsum += (0.37752599963177236 * ((BPDIAS >= 70.44444274902344) ? (-1) : ((HGB < 11.355555534362793) ? (-1) : 1)));
+  totsum += (0.4352015030511796 * ((HGB >= 8.699999809265137) ? ((ALB < 3.933333396911621) ? (-1) : 1) : ((PLT >= 299.8888854980469) ? (-1) : 1)));
+  totsum += (0.28451580324562575 * ((CREATN >= 6.467777729034424) ? (-1) : ((HGB >= 11.88888931274414) ? (-1) : 1)));
+  totsum += (0.46389187752333627 * ((WBC >= 8.244443893432617) ? ((WBC < 15.177777290344238) ? (-1) : 1) : ((RDW < 14.655555725097656) ? (-1) : 1)));
+  totsum += (0.2852984989358854 * ((HGB < 10.0) ? (-1) : 1));
+  totsum += (0.287657333981535 * ((RDW >= 19.855554580688477) ? (-1) : ((PLT < 84.77777862548828) ? (-1) : 1)));
+  totsum += (0.32769823820142147 * ((PLT >= 150.6666717529297) ? ((BPDIAS >= 47.66666793823242) ? (-1) : 1) : 1));
+  totsum += (0.3011265371520211 * ((HGB < 11.633333206176758) ? ((PLT >= 88.33333587646484) ? (-1) : 1) : ((BPDIAS >= 67.33333587646484) ? (-1) : 1)));
+  totsum += (0.3563811437208124 * ((HGB >= 10.233332633972168) ? (-1) : ((BPDIAS >= 67.66666412353516) ? (-1) : 1)));
+  totsum += (0.17320498667699327 * ((ALB >= 4.055555820465088) ? (-1) : ((WBC < 16.14444351196289) ? (-1) : 1)));
+  totsum += (0.3525439069661285 * ((WBC < 11.300000190734863) ? ((ALB >= 3.155555486679077) ? (-1) : 1) : ((PLT < 181.0) ? (-1) : 1)));
+  totsum += (0.2780160340011981 * ((ALB >= 2.7666666507720947) ? ((RDW < 18.433332443237305) ? (-1) : 1) : 1));
+  totsum += (0.309364798584623 * ((BUN < 24.77777862548828) ? ((BUN >= 10.0) ? (-1) : 1) : 1));
+  totsum += (0.18895152069667145 * ((BPDIAS >= 38.66666793823242) ? ((HGB >= 12.877777099609375) ? (-1) : 1) : 1));
+  totsum += (0.30031242766024524 * ((HGB >= 8.677778244018555) ? ((ALB >= 3.866666793823242) ? (-1) : 1) : ((WBC >= 13.566666603088379) ? (-1) : 1)));
+  totsum += (0.32957512134609307 * ((RDW < 13.877778053283691) ? ((BPDIAS < 78.0) ? (-1) : 1) : ((HGB < 8.477777481079102) ? (-1) : 1)));
+  totsum += (0.38004604254901503 * ((PLT < 179.6666717529297) ? ((PLT >= 26.11111068725586) ? (-1) : 1) : ((HGB < 13.866665840148926) ? (-1) : 1)));
+  totsum += (0.15187131744581572 * ((PLT >= 476.3333435058594) ? (-1) : ((ALB >= 2.7666666507720947) ? (-1) : 1)));
+  totsum += (0.11756737985149252 * 1);
+  totsum += (0.35990098402805343 * ((HGB >= 10.233332633972168) ? (-1) : ((WBC < 8.300000190734863) ? (-1) : 1)));
+  totsum += (0.11570751328303931 * 1);
+  totsum += (0.32958379342650346 * ((BPDIAS >= 51.0) ? ((BPDIAS < 75.66666412353516) ? (-1) : 1) : 1));
+  totsum += (0.27903240614896835 * ((CREATN >= 1.4044444561004639) ? ((ALB >= 2.3333334922790527) ? (-1) : 1) : 1));
+  totsum += (0.33146503221775836 * ((PLT >= 448.0) ? (-1) : ((BPDIAS >= 92.44444274902344) ? (-1) : 1)));
+  totsum += (0.2409258211760562 * ((BUN < 77.0) ? (-1) : 1));
+  totsum += (0.2193471935243524 * ((PLT >= 147.55555725097656) ? (-1) : 1));
+  totsum += (0.3490184313264587 * ((BPDIAS >= 54.33333206176758) ? ((PLT < 75.22222137451172) ? (-1) : 1) : 1));
+  totsum += (0.41738981059761743 * ((BUN < 35.33333206176758) ? ((HGB >= 8.533333778381348) ? (-1) : 1) : ((ALB >= 3.155555486679077) ? (-1) : 1)));
+  totsum += (0.22852689651305333 * ((PLT >= 72.11111450195312) ? (-1) : ((RDW >= 17.866666793823242) ? (-1) : 1)));
+  totsum += (0.2529400025007943 * ((CREATN >= 4.940000057220459) ? (-1) : ((RDW >= 22.14444351196289) ? (-1) : 1)));
+  totsum += (0.22017920064367466 * ((HGB < 16.38888931274414) ? ((ALB < 3.2666666507720947) ? (-1) : 1) : 1));
+  totsum += (0.2043413032435973 * ((RDW < 14.144444465637207) ? ((BPDIAS >= 68.55555725097656) ? (-1) : 1) : 1));
+  totsum += (0.16927663279668625 * ((ALB >= 4.055555820465088) ? (-1) : 1));
+  totsum += (0.30246091886534393 * ((WBC < 11.45555591583252) ? ((WBC >= 4.0) ? (-1) : 1) : 1));
+  totsum += (0.20435331728317088 * ((RDW < 18.16666603088379) ? (-1) : 1));
+  totsum += (0.3153402601079674 * ((WBC >= 12.5) ? (-1) : ((ALB >= 3.5444443225860596) ? (-1) : 1)));
+  totsum += (0.28404763810627004 * ((WBC < 15.988887786865234) ? ((PLT >= 221.6666717529297) ? (-1) : 1) : 1));
+  totsum += (0.3417999979955148 * ((PLT < 228.3333282470703) ? ((CREATN < 1.4044444561004639) ? (-1) : 1) : ((WBC >= 9.300000190734863) ? (-1) : 1)));
+  totsum += (0.2971823506603152 * ((BPDIAS >= 49.66666793823242) ? ((PLT < 274.8888854980469) ? (-1) : 1) : 1));
+  totsum += (0.341578886638904 * ((BPDIAS >= 54.33333206176758) ? ((CREATN < 2.545555591583252) ? (-1) : 1) : 1));
+  totsum += (0.26908564029915466 * ((BPDIAS >= 83.0) ? (-1) : 1));
+  totsum += (0.284731459758361 * ((BPDIAS >= 49.66666793823242) ? ((ALB >= 2.8777778148651123) ? (-1) : 1) : 1));
+  totsum += (0.33570489712458446 * ((BUN < 15.333333015441895) ? (-1) : ((PLT >= 242.77777099609375) ? (-1) : 1)));
+  totsum += (0.29827996095658227 * ((BPDIAS >= 75.66666412353516) ? (-1) : ((WBC < 9.688888549804688) ? (-1) : 1)));
+  totsum += (0.24862026936777915 * ((ALB >= 3.866666793823242) ? ((RDW < 15.166666984558105) ? (-1) : 1) : 1));
+  totsum += (0.425777216240189 * ((BUN >= 15.333333015441895) ? ((HGB < 13.833333015441895) ? (-1) : 1) : ((RDW >= 16.96666717529297) ? (-1) : 1)));
+  totsum += (0.4519807540384305 * ((HGB < 7.222222328186035) ? (-1) : ((WBC < 7.655555725097656) ? (-1) : 1)));
+  totsum += (0.47305475036766476 * ((BPDIAS >= 55.88888931274414) ? ((ALB >= 3.3222222328186035) ? (-1) : 1) : 1));
+  totsum += (0.4009956115716284 * ((WBC >= 8.833333015441895) ? ((BPDIAS >= 59.55555725097656) ? (-1) : 1) : ((WBC < 7.0) ? (-1) : 1)));
+  totsum += (0.3001737821456241 * ((ALB >= 3.5444443225860596) ? (-1) : ((RDW >= 16.91111183166504) ? (-1) : 1)));
+  totsum += (0.3251973851834536 * ((PLT < 354.3333435058594) ? ((HGB >= 9.933333396911621) ? (-1) : 1) : 1));
+  totsum += (0.34084601627761546 * ((PLT >= 196.0) ? ((RDW >= 13.644444465637207) ? (-1) : 1) : ((PLT < 153.22222900390625) ? (-1) : 1)));
+  totsum += (0.25536741562446597 * ((RDW >= 12.98888874053955) ? ((RDW < 15.033332824707031) ? (-1) : 1) : ((BPDIAS < 65.44444274902344) ? (-1) : 1)));
+  totsum += (0.12562391306508205 * ((CREATN >= 8.06222152709961) ? (-1) : 1));
+  totsum += (0.20744353626218237 * ((BPDIAS >= 45.33333206176758) ? ((RDW >= 13.311111450195312) ? (-1) : 1) : 1));
+  totsum += (0.2714496284485598 * ((ALB >= 2.788888931274414) ? ((PLT < 179.6666717529297) ? (-1) : 1) : 1));
+  totsum += (0.33649998573042655 * ((PLT >= 64.55555725097656) ? ((CREATN < 3.693333148956299) ? (-1) : 1) : ((CREATN < 0.7566666603088379) ? (-1) : 1)));
+  totsum += (0.18378190979088269 * ((HGB >= 15.54444408416748) ? (-1) : ((PLT >= 179.6666717529297) ? (-1) : 1)));
+  totsum += (0.4445262800184498 * ((WBC >= 11.333333969116211) ? ((BUN >= 17.88888931274414) ? (-1) : 1) : ((BUN >= 40.66666793823242) ? (-1) : 1)));
+  totsum += (0.18503292987166986 * ((BUN < 90.88888549804688) ? ((PLT >= 204.0) ? (-1) : 1) : 1));
+  totsum += (0.16010271889609312 * ((HGB >= 15.333333015441895) ? (-1) : ((WBC < 17.16666603088379) ? (-1) : 1)));
+  totsum += (0.25165726280565826 * ((PLT < 87.44444274902344) ? ((BUN < 24.44444465637207) ? (-1) : 1) : ((HGB >= 11.411110877990723) ? (-1) : 1)));
+  totsum += (0.25487220451307396 * ((RDW >= 15.755555152893066) ? (-1) : ((HGB < 14.033332824707031) ? (-1) : 1)));
+  totsum += (0.3015225626504445 * ((HGB >= 12.755555152893066) ? ((PLT >= 129.88888549804688) ? (-1) : 1) : ((PLT >= 293.22222900390625) ? (-1) : 1)));
+  totsum += (0.33653787550708053 * ((HGB < 8.655555725097656) ? ((CREATN >= 1.0911110639572144) ? (-1) : 1) : 1));
+  totsum += (0.11003561332065413 * ((PLT >= 387.3333435058594) ? (-1) : ((PLT >= 55.11111068725586) ? (-1) : 1)));
+  totsum += (0.3422831353930696 * ((HGB < 12.59999942779541) ? ((BPDIAS >= 51.33333206176758) ? (-1) : 1) : ((HGB >= 14.911110877990723) ? (-1) : 1)));
+  totsum += (0.315283424075954 * ((WBC < 7.888888359069824) ? ((BUN < 25.33333396911621) ? (-1) : 1) : ((RDW >= 15.755555152893066) ? (-1) : 1)));
+  totsum += (0.21427490357240445 * ((BPDIAS >= 84.0) ? (-1) : ((PLT >= 71.88888549804688) ? (-1) : 1)));
+  totsum += (0.43929871534063286 * ((BPDIAS < 64.44444274902344) ? ((RDW < 17.0) ? (-1) : 1) : ((PLT < 139.0) ? (-1) : 1)));
+  return (totsum / 59.83754259471197);
+}
+
+// Entry ranges, read from the checkBoundaries block of pyMarker.py. Order: BPDIAS, CREATN, BUN, HGB, WBC, PLT, ALB, RDW.
+var RANGES = [["BPDIAS", 20, 120], ["CREATN", 0, 25], ["BUN", 0, 160], ["HGB", 2, 20], ["WBC", 0, 40], ["PLT", 0, 1500], ["ALB", 0, 6], ["RDW", 10, 30]];
+
+// As in pyMarker(): returns -99 if any input is missing, not a number, or out of range.
+function pyMarker(v) {
+  if (v.length !== 8) return -99;
+  for (var i = 0; i < 8; i++) {
+    if (typeof v[i] !== "number" || isNaN(v[i])) return -99;
+    if (v[i] < RANGES[i][1] || v[i] > RANGES[i][2]) return -99;
+  }
+  return markerSum.apply(null, v);
+}
+
+// Error function (replaces scipy.special.erf): power series for |x| < 2.5, continued fraction otherwise.
+function erf(x) {
+  var ax = Math.abs(x);
+  if (ax < 2.5) {
+    var t = x, sum = x, x2 = x * x;
+    for (var n = 1; n < 200; n++) {
+      t *= -x2 / n;
+      var add = t / (2 * n + 1);
+      sum += add;
+      if (Math.abs(add) < 1e-17 * Math.abs(sum)) break;
+    }
+    return 2 / Math.sqrt(Math.PI) * sum;
+  }
+  var f = ax;
+  for (var k = 80; k >= 1; k--) f = ax + (k / 2) / f;
+  var erfc = Math.exp(-ax * ax) / Math.sqrt(Math.PI) / f;
+  return x > 0 ? 1 - erfc : erfc - 1;
+}
+
+// Survival (1 - mortality) from the MARKER-HF score: translated mechanically from mort.py.
+// oneYear = true -> 1 year, false -> 90 days.
+function mort(marker, oneYear) {
+  if (oneYear === undefined) oneYear = true;
+  var a, answ, b, p0, p1, p2, p3, xmax, xsplit, ymax, ysplit;
+  if (oneYear) {
+    xsplit = 0.45;
+    p0 = 0.0678405;
+    p1 = 13.6102;
+    p2 = 0.45881;
+    p3 = 0.594762;
+    if (marker < xsplit) {
+      answ = (p0 * (1 - (p1 * erf(((marker - p2) / p3)))));
+    } else {
+      answ = (p0 * (1 - (p1 * erf(((xsplit - p2) / p3)))));
+      answ = (answ * Math.exp(((-3) * (marker - xsplit))));
+    }
+  } else {
+    xsplit = (-0.2);
+    xmax = 0.33;
+    p0 = 0.875449;
+    p1 = (-0.483189);
+    p2 = (-1.70824);
+    p3 = (-6.45576);
+    if ((marker >= xsplit) && (marker < xmax)) {
+      answ = (((p0 + (p1 * marker)) + ((p2 * marker) * marker)) + (((p3 * marker) * marker) * marker));
+    } else if (marker < xsplit) {
+      ysplit = (((p0 + (p1 * xsplit)) + ((p2 * xsplit) * xsplit)) + (((p3 * xsplit) * xsplit) * xsplit));
+      b = ((ysplit - 1) / (xsplit + 0.4));
+      a = (1 + (0.4 * b));
+      answ = (a + (b * marker));
+      if (marker < (-0.4)) {
+        answ = 1;
+      }
+    } else {
+      ymax = (((p0 + (p1 * xmax)) + ((p2 * xmax) * xmax)) + (((p3 * xmax) * xmax) * xmax));
+      b = ((ymax - 0.22) / (xmax - 0.6));
+      a = (ymax - (xmax * b));
+      answ = (a + (b * marker));
+    }
+  }
+  return answ;
+}
+
+// v: [BPDIAS, CREATN, BUN, HGB, WBC, PLT, ALB, RDW] -> null if not computable
+function markerhf(v) {
+  var s = pyMarker(v);
+  if (s === -99) return null;
+  var s90 = mort(s, false), s1y = mort(s, true);
+  return { score: s, s90: s90, s1y: s1y, m90: 1 - s90, m1y: 1 - s1y };
+}
+// Display formats used on screen
+function fmtScore(s) { return s.toFixed(4).replace("-", "−"); }
+function fmtPct(p) { return (p * 100).toFixed(1); }
+//==CALC END==
+</script>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var IDS = ["dbp", "cr", "bun", "hb", "wbc", "plt", "alb", "rdw"];
+  var NAMES = ["Diastolic BP", "Creatinine", "BUN", "Hemoglobin", "WBC", "Platelets", "Albumin", "RDW"];
+  var UNITS = ["mmHg", "mg/dL", "mg/dL", "g/dL", "×10³/µL", "×10³/µL", "g/dL", "%"];
+  var EXAMPLE = ["70", "1.2", "25", "12.5", "8", "220", "3.6", "14.5"];
+  var readout = $("readout");
+  var reduce = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
+  var shown = { y1: 0, d90: 0 }, anim = 0;
+
+  // Scale ticks on the 1-year arc: every 5 %, labelled at 0, 25, 50, 75, 100.
+  (function ticks() {
+    var g = $("arc-ticks"), cx = 150, cy = 165, html = "";
+    for (var i = 0; i <= 100; i += 5) {
+      var a = (135 + 2.7 * i) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+      var major = i % 25 === 0, r1 = 136, r2 = major ? 145 : (i % 10 === 0 ? 141 : 139);
+      html += '<line class="tk' + (major ? " major" : "") + '" x1="' + (cx + r1 * c).toFixed(1) + '" y1="' + (cy + r1 * s).toFixed(1) +
+              '" x2="' + (cx + r2 * c).toFixed(1) + '" y2="' + (cy + r2 * s).toFixed(1) + '"/>';
+      if (major) html += '<text x="' + (cx + 157 * c).toFixed(1) + '" y="' + (cy + 157 * s + 4).toFixed(1) +
+                         '" text-anchor="middle">' + (i === 100 ? "100%" : i) + "</text>";
+    }
+    g.innerHTML = html;
+  })();
+
+  // Continuous colour, no bands or cut-points: calm teal (low) through blue and violet to deep red (high).
+  // Same scale as the KARMA calculator. Computed in OKLCH and converted to sRGB.
+  function tint(p) {
+    var t = Math.pow(Math.max(0, Math.min(1, p)), 0.7);
+    var L = 0.72 - 0.12 * t, C = 0.11 + 0.06 * t, h = (190 + 192 * Math.pow(t, 1.4)) * Math.PI / 180;
+    var a = C * Math.cos(h), b = C * Math.sin(h);
+    var l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3),
+        m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3),
+        s = Math.pow(L - 0.0894841775 * a - 1.2914855480 * b, 3);
+    var rgb = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+              -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+              -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s].map(function (v) {
+      v = Math.max(0, Math.min(1, v));
+      return Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055));
+    });
+    return "rgb(" + rgb.join(",") + ")";
+  }
+
+  function parse(s) {
+    s = s.trim().replace(",", ".");
+    if (s === "") return { empty: true };
+    if (!/^[0-9]*\.?[0-9]+$|^[0-9]+\.$/.test(s)) return { bad: "Enter a number" };
+    return { v: Number(s) };
+  }
+  function pctHtml(p) { return fmtPct(p) + '<span class="pc">%</span>'; }
+  function gauge(k, p) {
+    var col = tint(p);
+    $("bar-" + k).style.width = (p * 100) + "%";
+    $("bar-" + k).style.setProperty("--g", col);
+    if (k === "y1") { var a = $("arc-y1"); a.style.strokeDasharray = (p * 100) + " 200"; a.style.setProperty("--g", col); }
+  }
+  // Numbers roll from the last shown value to the new one (~420 ms). The final frame is always the exact value.
+  function show(r) {
+    cancelAnimationFrame(anim);
+    var from = { y1: shown.y1, d90: shown.d90 };
+    function finish() {
+      $("out-y1").innerHTML = pctHtml(r.m1y); $("out-d90").innerHTML = pctHtml(r.m90);
+      gauge("y1", r.m1y); gauge("d90", r.m90); shown = { y1: r.m1y, d90: r.m90 };
+    }
+    if (reduce.matches || (from.y1 === r.m1y && from.d90 === r.m90)) { finish(); return; }
+    var t0 = performance.now(), D = 420;
+    (function step(now) {
+      var t = Math.min(1, (now - t0) / D), e = 1 - Math.pow(1 - t, 3);
+      if (t >= 1) { finish(); return; }
+      var y = from.y1 + (r.m1y - from.y1) * e, d = from.d90 + (r.m90 - from.d90) * e;
+      $("out-y1").innerHTML = pctHtml(y); $("out-d90").innerHTML = pctHtml(d);
+      gauge("y1", y); gauge("d90", d);
+      anim = requestAnimationFrame(step);
+    })(t0);
+  }
+
+  function update() {
+    var v = [], missing = [], bad = [];
+    IDS.forEach(function (k, i) {
+      var p = parse($(k).value), lo = RANGES[i][1], hi = RANGES[i][2], why = "";
+      if (p.empty) missing.push(NAMES[i]);
+      else if (p.bad) { why = p.bad; bad.push(NAMES[i]); }
+      else if (p.v < lo || p.v > hi) { why = "Allowed range " + lo + "–" + hi + " " + UNITS[i]; bad.push(NAMES[i]); }
+      v[i] = (p.empty || why) ? NaN : p.v;
+      $("why-" + k).textContent = why;
+      $(k).closest(".field").classList.toggle("bad", !!why);
+      $(k).setAttribute("aria-invalid", why ? "true" : "false");
+      $("c-" + k).className = "cell" + (why ? " bad" : (p.empty ? "" : " on"));
+    });
+
+    var st = $("status");
+    if (bad.length || missing.length) {
+      cancelAnimationFrame(anim);
+      $("out-y1").textContent = "—"; $("out-d90").textContent = "—"; $("out-score").textContent = "—";
+      gauge("y1", 0); gauge("d90", 0);
+      readout.classList.remove("ready");
+      $("surv").textContent = "Survival: — at 90 days · — at 1 year";
+      $("sr-out").textContent = "";
+      if (bad.length) { st.className = "status err"; st.textContent = "Not calculated. Check " + bad.join(", ") + "."; }
+      else {
+        st.className = "status";
+        st.textContent = missing.length === 8 ? "Enter all eight values." :
+          missing.length + " left: " + missing.join(", ") + ".";
+      }
+      return;
+    }
+    var r = markerhf(v);
+    readout.classList.add("ready");
+    show(r);
+    $("out-score").textContent = fmtScore(r.score);
+    $("dot-score").style.left = ((Math.max(-1, Math.min(1, r.score)) + 1) * 50) + "%";
+    $("surv").innerHTML = "Survival: <b>" + fmtPct(r.s90) + "%</b> at 90 days · <b>" + fmtPct(r.s1y) + "%</b> at 1 year";
+    st.className = "status";
+    st.textContent = "Mortality = 1 − survival from the reference code.";
+    $("sr-out").textContent = "MARKER-HF score " + fmtScore(r.score) + ". 1-year mortality " + fmtPct(r.m1y) +
+      "%, 90-day mortality " + fmtPct(r.m90) + "%.";
+  }
+
+  $("f").addEventListener("input", update);
+  IDS.forEach(function (k, i) {
+    $(k).addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); var n = IDS[i + 1]; if (n) $(n).focus(); else $(k).blur(); }
+    });
+  });
+  $("clear").addEventListener("click", function () {
+    $("f").reset(); shown = { y1: 0, d90: 0 }; update(); $("dbp").focus();
+  });
+  $("example").addEventListener("click", function () {
+    IDS.forEach(function (k, i) { $(k).value = EXAMPLE[i]; });
+    update();
+  });
+  update();
+
+  if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+    window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });
+    // Hand the font files fetched on this visit to the service worker so the typeface also works offline.
+    var sendFonts = function () {
+      navigator.serviceWorker.ready.then(function (reg) {
+        var urls = performance.getEntriesByType("resource").map(function (e) { return e.name; })
+          .filter(function (u) { return u.indexOf("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@") === 0; });
+        if (urls.length && reg.active) reg.active.postMessage({ fonts: urls });
+      }).catch(function () {});
+    };
+    if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", sendFonts);
+    window.addEventListener("load", function () { setTimeout(sendFonts, 3000); });
+    sendFonts();
+  }
+})();
+</script>
+</body>
+</html>

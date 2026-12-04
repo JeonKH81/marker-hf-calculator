@@ -1,0 +1,51 @@
+cff-version: 1.2.0
+message: "If you use MARKER-HF, please cite the original article. This repository is an unofficial, independent web implementation."
+title: "MARKER-HF Risk Calculator (independent implementation)"
+version: "1.0.0"
+date-released: "2026-12-04"
+license: MIT
+url: "https://jeonkh81.github.io/marker-hf-calculator/"
+abstract: "Unofficial browser-based implementation of the MARKER-HF heart failure risk score (90-day and 1-year mortality), translated from the authors' MIT-licensed reference code."
+authors:
+  - family-names: Jeon
+    given-names: Ki-Hyun
+    affiliation: "Seoul National University Bundang Hospital"
+  - family-names: Yoon
+    given-names: Chang-Hwan
+    affiliation: "Seoul National University Bundang Hospital"
+preferred-citation:
+  type: article
+  title: "Improving risk prediction in heart failure using machine learning"
+  journal: "European Journal of Heart Failure"
+  year: 2020
+  month: 1
+  volume: 22
+  issue: 1
+  start: 139
+  end: 147
+  doi: "10.1002/ejhf.1628"
+  authors:
+    - family-names: Adler
+      given-names: Eric D
+    - family-names: Voors
+      given-names: Adriaan A
+    - family-names: Klein
+      given-names: Liviu
+    - family-names: Macheret
+      given-names: Fima
+    - family-names: Braun
+      given-names: Oscar O
+    - family-names: Urey
+      given-names: Marcus A
+    - family-names: Zhu
+      given-names: Wenhong
+    - family-names: Sama
+      given-names: Iziah
+    - family-names: Tadel
+      given-names: Matevz
+    - family-names: Campagnari
+      given-names: Claudio
+    - family-names: Greenberg
+      given-names: Barry
+    - family-names: Yagil
+      given-names: Avi
