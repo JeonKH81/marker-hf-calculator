@@ -1,7 +1,7 @@
 {
   "name": "MARKER-HF Risk Calculator (independent implementation)",
   "short_name": "MARKER-HF",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Unofficial implementation of the MARKER-HF score: 90-day and 1-year mortality in heart failure. Computed on your device.",
   "start_url": "./",
   "scope": "./",

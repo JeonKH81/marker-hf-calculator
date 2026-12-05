@@ -24,8 +24,8 @@
     --field: #FFFFFF;
     --brand: #0A6560;      /* MARKER-HF teal: badge, focus, links, selected */
     --error: #A3242B;      /* out-of-range, disclaimer */
-    --sheet: rgba(238, 243, 244, 0.72);
-    --grid: rgba(10, 101, 96, 0.06);
+    --scene-opacity: 0.28;
+    --sheet: rgba(238, 243, 244, 0.5);   /* sheet under text, keeps contrast over the photograph */
     /* readout: the same navy monitor as KARMA */
     --mon: #0E1D2F;
     --mon-edge: #24384F;
@@ -39,7 +39,7 @@
   @media (prefers-color-scheme: dark) {
     :root {
       --ground: #09151C; --ink: #E6EDF4; --graphite: #9AABBD; --rule: #263A46; --field: #0F202B;
-      --brand: #6FD3C6; --error: #F0767C; --sheet: rgba(9, 21, 28, 0.6); --grid: rgba(111, 211, 198, 0.05);
+      --brand: #6FD3C6; --error: #F0767C; --scene-opacity: 0.55; --sheet: rgba(9, 21, 28, 0.55);
       --mon: #050C15; --mon-edge: #2E4660;
     }
   }
@@ -51,13 +51,14 @@
   :focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-  /* background: faint laboratory chart grid, no photograph */
+  /* background: echocardiography photograph in navy duotone, fixed; clear at the top, fading towards the bottom */
   .scene { position: fixed; inset: 0; z-index: -1; pointer-events: none;
-           background-image: linear-gradient(var(--grid) 1px, transparent 1px),
-                             linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-           background-size: 28px 28px;
-           -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 40%, rgba(0,0,0,0.25) 100%);
-                   mask-image: linear-gradient(to bottom, #000 0, #000 40%, rgba(0,0,0,0.25) 100%); }
+           opacity: calc(var(--scene-opacity) * var(--fade, 1));
+           background: url(assets/echo.jpg) no-repeat 50% 30% / cover;
+           -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 55%, rgba(0,0,0,0.35) 100%);
+                   mask-image: linear-gradient(to bottom, #000 0, #000 55%, rgba(0,0,0,0.35) 100%); }
+  @media (prefers-color-scheme: dark) { .scene { filter: brightness(0.42) contrast(1.1); } }
+  @media (max-aspect-ratio: 1/1) { .scene { background-position: 60% 30%; } }
   .sheet { background: var(--sheet); border-radius: 14px; }
 
   .wrap { max-width: 1140px; margin: 0 auto; padding: 0 20px; }
@@ -247,7 +248,7 @@
     <h1 class="mark">MARKER-HF <span>Risk Calculator</span></h1>
     <span class="badge">Independent implementation · not the official calculator</span>
     <p class="tagline">90-day and 1-year mortality in heart failure from eight routine values. The official calculator from the model authors is at <a href="https://marker-hf.ucsd.edu" rel="noopener">marker-hf.ucsd.edu</a>.</p>
-    <span class="ver">v1.0.0 (2026-12-04)</span>
+    <span class="ver">v1.1.0 (2026-12-05)</span>
   </div>
 </header>
 
@@ -366,14 +367,14 @@
     <p>Score and survival calculations are translated from the reference implementation, MIT License, Copyright (c) 2022 Claudio Campagnari. This web implementation is also released under the MIT License; see <a href="https://github.com/JeonKH81/marker-hf-calculator" rel="noopener">the repository</a> for the full notices and the verification against the reference code.</p>
 
     <h3>Version</h3>
-    <p>v1.0.0 (2026-12-04).</p>
+    <p>v1.1.0 (2026-12-05).</p>
   </section>
 </main>
 
 <footer>
   <div class="wrap sheet">
     <p class="local">Values are computed in your browser and never leave your device.</p>
-    <p class="small">No data is stored or sent anywhere. Works offline once loaded. MARKER-HF calculator v1.0.0 (2026-12-04)</p>
+    <p class="small">No data is stored or sent anywhere. Works offline once loaded. MARKER-HF calculator v1.1.0 (2026-12-05)</p>
     <p class="copy">Web implementation: Ki-Hyun Jeon &amp; Chang-Hwan Yoon, Seoul National University Bundang Hospital.</p>
     <p class="credit">Model © original authors (Adler et al., Eur J Heart Fail 2020). Unofficial; not affiliated with the model authors.</p>
   </div>
@@ -808,6 +809,16 @@ function fmtPct(p) { return (p * 100).toFixed(1); }
     update();
   });
   update();
+
+  // Background photograph dims as the page scrolls towards About.
+  var scene = document.querySelector(".scene"), fading = false;
+  function fade() {
+    fading = false;
+    var f = Math.max(0.4, 1 - window.scrollY / (1.6 * window.innerHeight));
+    scene.style.setProperty("--fade", f.toFixed(3));
+  }
+  window.addEventListener("scroll", function () { if (!fading) { fading = true; requestAnimationFrame(fade); } }, { passive: true });
+  fade();
 
   if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });

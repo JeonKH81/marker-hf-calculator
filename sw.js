@@ -3,7 +3,7 @@
 // Cache names carry the "markerhf-" prefix; on activation only older "markerhf-" app caches are removed,
 // so other calculators served from the same github.io address keep their offline copies.
 var PREFIX = "markerhf-";
-var CACHE = PREFIX + "v1.0.0";
+var CACHE = PREFIX + "v1.1.0";
 var FONTS = PREFIX + "fonts-v1";
 var FONT_HOST = "https://cdn.jsdelivr.net";
 var FONT_PATH = "/gh/orioncactus/pretendard@";
@@ -11,6 +11,7 @@ var FILES = [
   "./",
   "index.html",
   "manifest.webmanifest",
+  "assets/echo.jpg",
   "icons/icon.svg",
   "icons/icon-192.png",
   "icons/icon-512.png",

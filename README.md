@@ -1,6 +1,6 @@
 # MARKER-HF Risk Calculator (independent implementation)
 
-**Version 1.0.0 (2026-12-04)** · https://jeonkh81.github.io/marker-hf-calculator/
+**Version 1.1.0 (2026-12-05)** · https://jeonkh81.github.io/marker-hf-calculator/
 
 An **unofficial, independent** browser implementation of the **MARKER-HF** heart failure risk score. Enter eight routine values and it shows the MARKER-HF score and the predicted mortality at **90 days** and at **1 year**.
 
@@ -69,6 +69,7 @@ JavaScript has no built-in error function, so `erf` (used by `scipy.special.erf`
 |---|---|
 | `index.html` | The calculator (everything needed for the calculation is inside) |
 | `manifest.webmanifest`, `sw.js`, `icons/` | Home-screen install and offline support |
+| `assets/echo.jpg` | Background photograph (navy duotone) |
 | `verify/` | Verification against the reference Python code, and the latest results |
 | `docs/` | Screenshots |
 | `LICENSE` | MIT License for this implementation, with the original MARKER-HF notice |
